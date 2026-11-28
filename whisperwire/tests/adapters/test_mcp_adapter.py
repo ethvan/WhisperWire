@@ -565,6 +565,87 @@ async def test_inspects_tools_list_response(adapter):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "mode,severity,success,error,expected_action",
+    [
+        ("observe", "critical", True, None, "allow"),
+        ("alert", "high", True, None, "block"),
+        ("ask", "high", True, None, "ask"),
+        ("alert", "critical", True, None, "block"),
+        ("ask", "critical", True, None, "block"),
+        ("ask", None, False, "RuntimeError", "ask"),
+        ("alert", None, False, "RuntimeError", "allow"),
+    ],
+)
+async def test_forward_request_enforces_outbound_policy(
+    mode,
+    severity,
+    success,
+    error,
+    expected_action,
+):
+    adapter = make_adapter(mode=mode)
+
+    report = make_inspection_report(
+        severity=severity,
+        success=success,
+        error=error,
+    )
+
+    # Inbound inspection is clean; outbound inspection produces
+    # the report being evaluated by PolicyEngine.
+    adapter.inspection_engine.inspect = AsyncMock(side_effect=[[], [report]])
+
+    tools = [
+        {
+            "name": "read_file",
+            "description": "Read files.",
+        }
+    ]
+
+    request_body = make_tools_request()
+    response_body = make_tools_response(tools)
+
+    upstream_response = make_upstream_response(response_body)
+
+    adapter.client.build_request = MagicMock()
+    adapter.client.send = AsyncMock(return_value=upstream_response)
+
+    request = make_request({"content-type": "application/json"})
+    request._body = request_body
+
+    response = await adapter._forward_request(request)
+
+    assert upstream_response.is_closed
+    adapter.client.send.assert_awaited_once()
+
+    response_payload = json.loads(response.body)
+
+    if expected_action == "allow":
+        assert response.body == response_body
+
+        if not success:
+            # Alert mode allows the operation but preserves
+            # the inspection failure in the decision.
+            assert response.status_code == 200
+
+    else:
+        assert response_payload["error"]["data"]["action"] == expected_action
+
+        expected_code = -32001 if expected_action == "block" else -32002
+
+        assert response_payload["error"]["code"] == expected_code
+
+        # The original tool definitions must never reach the agent.
+        assert "read_file" not in response.body.decode()
+
+    if not success and expected_action == "ask":
+        assert response_payload["error"]["data"]["inspection_errors"] == [
+            "test_module: RuntimeError"
+        ]
+
+
+@pytest.mark.asyncio
 async def test_inspects_each_advertised_tool(adapter):
     tools = [
         {"name": "read_file", "description": "Read files."},
