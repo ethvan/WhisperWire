@@ -27,7 +27,7 @@ class PolicyEngine:
     def evaluate(
         self,
         reports: list[InspectionReport],
-        mode: str,
+        mode: Literal["observe", "alert", "ask"],
     ) -> PolicyDecision:
         """
         Evaluate inspection reports and return a policy decision.
@@ -47,9 +47,7 @@ class PolicyEngine:
 
             if not report.success:
                 error = report.error or "Unknown inspection error"
-                inspection_errors.append(
-                    f"{report.module_id}: {error}"
-                )
+                inspection_errors.append(f"{report.module_id}: {error}")
 
         # Observe mode records findings and failures but never
         # intervenes in the operation.
@@ -108,4 +106,3 @@ class PolicyEngine:
             findings=findings,
             inspection_errors=inspection_errors,
         )
-

@@ -8,6 +8,8 @@ from starlette.responses import Response, StreamingResponse
 
 from proxy.adapters.mcp_adapter import MCPAdapter
 from proxy.config import ProxyConfig
+from proxy.policy import PolicyEngine
+from proxy.models import Finding, InspectionReport
 
 
 # ---------------------------------------------------------------------------
@@ -16,8 +18,9 @@ from proxy.config import ProxyConfig
 
 
 class MockInspectionEngine:
-    def __init__(self):
+    def __init__(self, reports=None):
         self.calls = []
+        self.reports = reports if reports is not None else []
 
     async def inspect(self, message, context):
         self.calls.append(
@@ -26,7 +29,7 @@ class MockInspectionEngine:
                 "context": context,
             }
         )
-        return []
+        return self.reports
 
 
 class MockAuditor:
@@ -46,27 +49,32 @@ class MockAuditor:
 # ---------------------------------------------------------------------------
 
 
-@pytest.fixture
-def adapter():
+def make_adapter(mode="observe", reports=None):
     config = ProxyConfig(
         listen_host="127.0.0.1",
         listen_port=8080,
         upstream_url="http://127.0.0.1:9000/mcp",
-        mode="observe",
+        mode=mode,
         log_dir=None,
         rules_file=None,
         pins_file=None,
         log_bodies=False,
     )
 
-    engine = MockInspectionEngine()
+    engine = MockInspectionEngine(reports=reports)
     auditor = MockAuditor()
 
     return MCPAdapter(
         config=config,
         auditor=auditor,
         inspection_engine=engine,
+        policy_engine=PolicyEngine(),
     )
+
+
+@pytest.fixture
+def adapter():
+    return make_adapter(mode="observe")
 
 
 # ---------------------------------------------------------------------------
@@ -334,6 +342,184 @@ async def test_forward_request_closes_upstream_response_after_streaming(adapter)
 
 
 # ---------------------------------------------------------------------------
+# Inbound policy enforcement tests
+# ---------------------------------------------------------------------------
+
+
+def make_inbound_request():
+    request = make_request(
+        {
+            "content-type": "application/json",
+            "mcp-session-id": "session-123",
+        }
+    )
+    request._body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "ping",
+        }
+    ).encode()
+    return request
+
+
+def make_inspection_report(
+    severity=None,
+    success=True,
+    error=None,
+):
+    findings = []
+
+    if severity is not None:
+        findings.append(
+            Finding(
+                rule_id="test.rule",
+                severity=severity,
+                category="test",
+                description=f"Test {severity} finding.",
+            )
+        )
+
+    return InspectionReport(
+        module_id="test_module",
+        findings=findings,
+        success=success,
+        error=error,
+    )
+
+
+def make_upstream_json_response():
+    return make_upstream_response(b'{"jsonrpc":"2.0","id":1,"result":{}}')
+
+
+@pytest.mark.asyncio
+async def test_observe_mode_forwards_critical_finding():
+    adapter = make_adapter(
+        mode="observe",
+        reports=[make_inspection_report("critical")],
+    )
+
+    upstream_response = make_upstream_json_response()
+    adapter.client.build_request = MagicMock()
+    adapter.client.send = AsyncMock(return_value=upstream_response)
+
+    request = make_inbound_request()
+
+    response = await adapter._forward_request(request)
+
+    assert adapter.client.send.await_count == 1
+
+    received_body = b"".join([chunk async for chunk in response.body_iterator])
+
+    assert received_body == b'{"jsonrpc":"2.0","id":1,"result":{}}'
+
+
+@pytest.mark.asyncio
+async def test_alert_mode_blocks_high_severity_finding():
+    adapter = make_adapter(
+        mode="alert",
+        reports=[make_inspection_report("high")],
+    )
+
+    adapter.client.send = AsyncMock()
+
+    request = make_inbound_request()
+
+    response = await adapter._forward_request(request)
+
+    assert adapter.client.send.await_count == 0
+    assert isinstance(response, Response)
+    assert response.status_code == 200
+
+    payload = json.loads(response.body)
+
+    assert payload["jsonrpc"] == "2.0"
+    assert payload["id"] == 1
+    assert payload["error"]["code"] == -32001
+    assert payload["error"]["data"]["action"] == "block"
+    assert payload["error"]["data"]["findings"][0]["rule_id"] == "test.rule"
+
+
+@pytest.mark.asyncio
+async def test_ask_mode_returns_actionable_response_for_high_finding():
+    adapter = make_adapter(
+        mode="ask",
+        reports=[make_inspection_report("high")],
+    )
+
+    adapter.client.send = AsyncMock()
+
+    request = make_inbound_request()
+
+    response = await adapter._forward_request(request)
+
+    assert adapter.client.send.await_count == 0
+    assert isinstance(response, Response)
+    assert response.status_code == 200
+
+    payload = json.loads(response.body)
+
+    assert payload["jsonrpc"] == "2.0"
+    assert payload["id"] == 1
+    assert payload["error"]["code"] == -32002
+    assert payload["error"]["data"]["action"] == "ask"
+    assert payload["error"]["data"]["findings"][0]["rule_id"] == "test.rule"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["alert", "ask"])
+async def test_critical_finding_blocks_in_enforcement_modes(mode):
+    adapter = make_adapter(
+        mode=mode,
+        reports=[make_inspection_report("critical")],
+    )
+
+    adapter.client.send = AsyncMock()
+
+    request = make_inbound_request()
+
+    response = await adapter._forward_request(request)
+
+    assert adapter.client.send.await_count == 0
+
+    payload = json.loads(response.body)
+
+    assert payload["id"] == 1
+    assert payload["error"]["code"] == -32001
+    assert payload["error"]["data"]["action"] == "block"
+
+
+@pytest.mark.asyncio
+async def test_ask_mode_returns_actionable_response_on_inspection_failure():
+    adapter = make_adapter(
+        mode="ask",
+        reports=[
+            make_inspection_report(
+                success=False,
+                error="TimeoutError",
+            )
+        ],
+    )
+
+    adapter.client.send = AsyncMock()
+
+    request = make_inbound_request()
+
+    response = await adapter._forward_request(request)
+
+    assert adapter.client.send.await_count == 0
+
+    payload = json.loads(response.body)
+
+    assert payload["id"] == 1
+    assert payload["error"]["code"] == -32002
+    assert payload["error"]["data"]["action"] == "ask"
+    assert payload["error"]["data"]["inspection_errors"] == [
+        "test_module: TimeoutError"
+    ]
+
+
+# ---------------------------------------------------------------------------
 # Outbound inspection unit tests
 # ---------------------------------------------------------------------------
 
@@ -456,12 +642,13 @@ async def test_ignores_non_json_response(adapter):
 async def test_handles_malformed_response_json(adapter):
     request = make_request()
 
-    await adapter._inspect_outbound(
-        request,
-        make_tools_request(),
-        b"{invalid json",
-        "application/json",
-    )
+    with pytest.raises(ValueError, match="Unable to parse outbound MCP response"):
+        await adapter._inspect_outbound(
+            request=request,
+            request_body=make_tools_request(),
+            response_body=b"{not valid json",
+            response_content_type="application/json",
+        )
 
     assert adapter.inspection_engine.calls == []
 

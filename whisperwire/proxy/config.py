@@ -86,10 +86,6 @@ def parse_config() -> ProxyConfig:
 
     args = parser.parse_args()
 
-    # Only observe mode is implemented in the current MVP.
-    if args.mode != "observe":
-        parser.error(f"Mode '{args.mode}' is not implemented yet. Use --mode observe.")
-
     # Basic validation
     # TCP Ports can only be between these values
     if not 1 <= args.listen_port <= 65535:

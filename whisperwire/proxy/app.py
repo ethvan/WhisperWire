@@ -7,6 +7,7 @@ from proxy.audit import AuditLogger
 from proxy.modules.registry import ModuleRegistry
 from proxy.inspection import InspectionEngine
 from proxy.modules.test_module import TestModule
+from proxy.policy import PolicyEngine
 
 logger = logging.getLogger("whisperwire")
 
@@ -26,12 +27,14 @@ async def run_proxy(config: ProxyConfig):
     registry.register(TestModule())
 
     inspection_engine = InspectionEngine(registry)
+    policy_engine = PolicyEngine()
 
     # Initialize MCP adapter with shared dependencies
     adapter = MCPAdapter(
         config=config,
         auditor=auditor,
         inspection_engine=inspection_engine,
+        policy_engine=policy_engine,
     )
 
     logger.info("Starting MCP adapter...")
