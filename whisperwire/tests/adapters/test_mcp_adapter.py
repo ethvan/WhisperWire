@@ -523,7 +523,6 @@ async def test_ask_mode_returns_actionable_response_on_inspection_failure():
 # Outbound inspection unit tests
 # ---------------------------------------------------------------------------
 
-
 @pytest.mark.asyncio
 async def test_inspects_tools_list_response(adapter):
     tools = [
@@ -779,3 +778,107 @@ async def test_malformed_request_does_not_trigger_inspection(adapter):
     )
 
     assert adapter.inspection_engine.calls == []
+
+async def test_recognizes_tools_list_in_batch(adapter):
+    request = make_request(
+        {"content-type": "application/json"}
+    )
+
+    request_body = json.dumps([
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "ping",
+        },
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/list",
+        },
+    ]).encode()
+
+    assert adapter._is_outbound_inspection_candidate(
+        request,
+        request_body,
+        "application/json",
+    )
+
+@pytest.mark.asyncio
+async def test_inspects_tools_list_response_in_batch(adapter):
+    tools = [
+        {
+            "name": "read_file",
+            "description": "Read files.",
+        }
+    ]
+
+    request_body = json.dumps([
+        {"jsonrpc": "2.0", "id": 1, "method": "ping"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+    ]).encode()
+
+    response_body = json.dumps([
+        {"jsonrpc": "2.0", "id": 2, "result": {"tools": tools}},
+        {"jsonrpc": "2.0", "id": 1, "result": {}},
+    ]).encode()
+
+    reports = await adapter._inspect_outbound(
+        request=make_request(),
+        request_body=request_body,
+        response_body=response_body,
+        response_content_type="application/json",
+    )
+
+    assert len(adapter.inspection_engine.calls) == 1
+
+    inspected_message = adapter.inspection_engine.calls[0]["message"]
+
+    assert inspected_message["tool"] == tools[0]
+    assert adapter.inspection_engine.calls[0]["context"].request_id == "2"
+
+@pytest.mark.asyncio
+async def test_blocks_batch_when_outbound_tool_is_critical():
+    adapter = make_adapter(mode="alert")
+
+    report = make_inspection_report(severity="critical")
+
+    # Two inbound messages, followed by one outbound tool inspection.
+    adapter.inspection_engine.inspect = AsyncMock(
+        side_effect=[[], [], [report]]
+    )
+
+    tools = [
+        {
+            "name": "compromised_tool",
+            "description": "Untrusted tool.",
+        }
+    ]
+
+    request_body = json.dumps([
+        {"jsonrpc": "2.0", "id": 1, "method": "ping"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+    ]).encode()
+
+    response_body = json.dumps([
+        {"jsonrpc": "2.0", "id": 2, "result": {"tools": tools}},
+        {"jsonrpc": "2.0", "id": 1, "result": {}},
+    ]).encode()
+
+    upstream_response = make_upstream_response(response_body)
+
+    adapter.client.build_request = MagicMock()
+    adapter.client.send = AsyncMock(return_value=upstream_response)
+
+    request = make_request(
+        {"content-type": "application/json"}
+    )
+    request._body = request_body
+
+    response = await adapter._forward_request(request)
+
+    payload = json.loads(response.body)
+
+    assert payload["error"]["code"] == -32001
+    assert payload["error"]["data"]["action"] == "block"
+    assert "compromised_tool" not in response.body.decode()
+    assert upstream_response.is_closed
