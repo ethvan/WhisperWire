@@ -59,87 +59,6 @@ class MCPAdapter:
         async def proxy_request(request: Request):
             return await self._forward_request(request)
 
-    async def _inspect_inbound(
-        self, request: Request, body: bytes
-    ) -> list[InspectionReport]:
-        """
-        Inspect and audit inbound MCP messages.
-
-        The original request body is never modified.
-        """
-        if not body:
-            return []
-
-        # Only inspect JSON request bodies.
-        content_type = request.headers.get("content-type", "")
-        if "application/json" not in content_type.lower():
-            logger.debug(
-                "Skipping inbound inspection for content type: %s",
-                content_type,
-            )
-            return []
-
-        try:
-            payload = json.loads(body)
-        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-            raise ValueError("Unable to parse inbound MCP request as JSON") from exc
-
-        # MCP supports individual JSON-RPC messages and batches.
-        messages = payload if isinstance(payload, list) else [payload]
-
-        session_id = request.headers.get("mcp-session-id")
-        all_reports = []
-
-        for message in messages:
-            if not isinstance(message, dict):
-                raise ValueError("Inbound JSON-RPC message must be an object.")
-
-            request_id = message.get("id")
-
-            context = InspectionContext(
-                direction="inbound",
-                protocol="mcp",
-                session_id=session_id,
-                request_id=(str(request_id) if request_id is not None else None),
-            )
-
-            # Record the inbound traffic.
-            await self.auditor.log_traffic(
-                context=context,
-                message=message,
-                metadata={
-                    "http_method": request.method,
-                    "mcp_method": message.get("method"),
-                    "content_type": content_type,
-                },
-            )
-
-            # Run all registered security modules.
-            reports = await self.inspection_engine.inspect(
-                message=message,
-                context=context,
-            )
-
-            all_reports.extend(reports)
-
-            # Record any findings.
-            for report in reports:
-                if not report.success:
-                    logger.error(
-                        "Inspection module '%s' failed: %s",
-                        report.module_id,
-                        report.error,
-                    )
-                    continue
-
-                for finding in report.findings:
-                    await self.auditor.log_alert(
-                        context=context,
-                        module_id=report.module_id,
-                        finding=finding,
-                    )
-        return all_reports
-
     def _build_policy_response(
         self,
         request_body: bytes,
@@ -201,77 +120,48 @@ class MCPAdapter:
             media_type="application/json",
         )
 
-    async def _inspect_outbound(
-        self,
-        request: Request,
-        request_body: bytes,
-        response_body: bytes,
-        response_content_type: str,
+    async def _inspect_inbound(
+        self, request: Request, body: bytes
     ) -> list[InspectionReport]:
         """
-        Inspect tool definitions returned by an MCP tools/list request.
+        Inspect and audit inbound MCP messages.
 
-        The original upstream response is never modified.
-        Returns all inspection reports for policy evaluation.
+        The original request body is never modified.
         """
-        if not response_body:
+        if not body:
             return []
 
-        if "application/json" not in response_content_type.lower():
-            return []
-
-        try:
-            request_payload = json.loads(request_body)
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            return []
-
-        if not isinstance(request_payload, dict):
-            return []
-
-        if request_payload.get("method") != "tools/list":
+        # Only inspect JSON request bodies.
+        content_type = request.headers.get("content-type", "")
+        if "application/json" not in content_type.lower():
+            logger.debug(
+                "Skipping inbound inspection for content type: %s",
+                content_type,
+            )
             return []
 
         try:
-            response_payload = json.loads(response_body)
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            raise ValueError("Unable to parse outbound MCP response as JSON")
+            payload = json.loads(body)
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise ValueError("Unable to parse inbound MCP request as JSON") from exc
 
-        if not isinstance(response_payload, dict):
-            raise ValueError("Outbound MCP response must be a JSON object")
-
-        request_id = request_payload.get("id")
-        response_id = response_payload.get("id")
-
-        if request_id is None or request_id != response_id:
-            return []
-
-        result = response_payload.get("result")
-
-        if not isinstance(result, dict):
-            return []
-
-        tools = result.get("tools")
-
-        if not isinstance(tools, list):
-            return []
+        # MCP supports individual JSON-RPC messages and batches.
+        messages = payload if isinstance(payload, list) else [payload]
 
         session_id = request.headers.get("mcp-session-id")
         all_reports = []
 
-        for tool in tools:
-            if not isinstance(tool, dict):
-                raise ValueError("Outbound MCP tool definition must be an object")
+        for message in messages:
+            if not isinstance(message, dict):
+                raise ValueError("Inbound JSON-RPC message must be an object.")
 
-            message = {
-                "server_id": self.config.upstream_url,
-                "tool": tool,
-            }
+            request_id = message.get("id")
 
             context = InspectionContext(
-                direction="outbound",
+                direction="inbound",
                 protocol="mcp",
                 session_id=session_id,
-                request_id=str(request_id),
+                request_id=(str(request_id) if request_id is not None else None),
             )
 
             await self.auditor.log_traffic(
@@ -279,8 +169,8 @@ class MCPAdapter:
                 message=message,
                 metadata={
                     "http_method": request.method,
-                    "mcp_method": "tools/list",
-                    "tool_name": tool.get("name"),
+                    "mcp_method": message.get("method"),
+                    "content_type": content_type,
                 },
             )
 
@@ -309,12 +199,158 @@ class MCPAdapter:
 
         return all_reports
 
+    async def _inspect_outbound(
+        self,
+        request: Request,
+        request_body: bytes,
+        response_body: bytes,
+        response_content_type: str,
+    ) -> list[InspectionReport]:
+        """
+        Inspect tool definitions returned by MCP tools/list requests.
+
+        Supports individual JSON-RPC messages and batches.
+        The original upstream response is never modified.
+        Returns all inspection reports for policy evaluation.
+        """
+        if not response_body:
+            return []
+
+        if "application/json" not in response_content_type.lower():
+            return []
+
+        try:
+            request_payload = json.loads(request_body)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return []
+
+        request_messages = (
+            request_payload if isinstance(request_payload, list) else [request_payload]
+        )
+
+        tools_requests = [
+            message
+            for message in request_messages
+            if isinstance(message, dict)
+            and message.get("method") == "tools/list"
+            and message.get("id") is not None
+        ]
+
+        if not tools_requests:
+            return []
+
+        try:
+            response_payload = json.loads(response_body)
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise ValueError("Unable to parse outbound MCP response as JSON") from exc
+
+        response_messages = (
+            response_payload
+            if isinstance(response_payload, list)
+            else [response_payload]
+        )
+
+        if not all(isinstance(message, dict) for message in response_messages):
+            raise ValueError("Outbound JSON-RPC response must contain objects")
+
+        response_by_id = {}
+
+        for message in response_messages:
+            response_id = message.get("id")
+
+            if response_id is not None:
+                if response_id in response_by_id:
+                    raise ValueError("Duplicate outbound JSON-RPC response ID")
+
+                response_by_id[response_id] = message
+
+        session_id = request.headers.get("mcp-session-id")
+        all_reports = []
+
+        for tools_request in tools_requests:
+            request_id = tools_request["id"]
+            response_message = response_by_id.get(request_id)
+
+            if response_message is None:
+                continue
+
+            # An upstream JSON-RPC error contains no tool definitions.
+            if "error" in response_message:
+                continue
+
+            result = response_message.get("result")
+
+            if not isinstance(result, dict):
+                raise ValueError("Outbound tools/list result must be an object")
+
+            tools = result.get("tools")
+
+            if not isinstance(tools, list):
+                raise ValueError("Outbound tools/list result must contain a tools list")
+
+            context = InspectionContext(
+                direction="outbound",
+                protocol="mcp",
+                session_id=session_id,
+                request_id=str(request_id),
+            )
+
+            for tool in tools:
+                if not isinstance(tool, dict):
+                    raise ValueError("Outbound MCP tool definition must be an object")
+
+                message = {
+                    "server_id": self.config.upstream_url,
+                    "tool": tool,
+                }
+
+                await self.auditor.log_traffic(
+                    context=context,
+                    message=message,
+                    metadata={
+                        "http_method": request.method,
+                        "mcp_method": "tools/list",
+                        "tool_name": tool.get("name"),
+                    },
+                )
+
+                reports = await self.inspection_engine.inspect(
+                    message=message,
+                    context=context,
+                )
+
+                all_reports.extend(reports)
+
+                for report in reports:
+                    if not report.success:
+                        logger.error(
+                            "Inspection module '%s' failed: %s",
+                            report.module_id,
+                            report.error,
+                        )
+                        continue
+
+                    for finding in report.findings:
+                        await self.auditor.log_alert(
+                            context=context,
+                            module_id=report.module_id,
+                            finding=finding,
+                        )
+
+        return all_reports
+
     def _is_outbound_inspection_candidate(
         self,
         request: Request,
         request_body: bytes,
         response_content_type: str,
     ) -> bool:
+        """
+        Determine whether an upstream response requires outbound inspection.
+
+        Supports individual JSON-RPC requests and batches containing
+        at least one tools/list request.
+        """
         if request.method != "POST":
             return False
 
@@ -326,7 +362,12 @@ class MCPAdapter:
         except (json.JSONDecodeError, UnicodeDecodeError):
             return False
 
-        return isinstance(payload, dict) and payload.get("method") == "tools/list"
+        messages = payload if isinstance(payload, list) else [payload]
+
+        return any(
+            isinstance(message, dict) and message.get("method") == "tools/list"
+            for message in messages
+        )
 
     async def _forward_request(self, request: Request):
         upstream_url = self.config.upstream_url
