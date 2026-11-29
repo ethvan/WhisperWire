@@ -1,7 +1,7 @@
 import argparse
 import os
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 
@@ -28,6 +28,9 @@ class ProxyConfig:
 
     # Logging options
     log_bodies: bool
+    
+    # Canaries; Manually provided within MCP, to be supplied via config long-term
+    known_secrets: set[str] = field(default_factory=set)
 
 
 def parse_config() -> ProxyConfig:
@@ -82,6 +85,10 @@ def parse_config() -> ProxyConfig:
 
     parser.add_argument(
         "--pins", type=Path, default=None, help="Path to tool integrity pins."
+    )
+
+    parser.add_argument(
+        "--secrets", type=Path, default=None, help="Path to explictly forbidden secrets"
     )
 
     args = parser.parse_args()
