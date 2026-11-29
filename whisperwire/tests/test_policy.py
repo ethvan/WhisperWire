@@ -265,3 +265,91 @@ def test_unsupported_mode_is_rejected(policy):
             reports=[make_report()],
             mode="invalid",
         )
+
+
+@pytest.mark.parametrize(
+    ("mode", "expected_action"),
+    [
+        ("observe", "allow"),
+        ("alert", "block"),
+        ("ask", "ask"),
+    ],
+)
+def test_high_finding_and_inspection_failure_are_both_preserved(
+    policy,
+    mode,
+    expected_action,
+):
+    finding = make_finding(
+        rule_id="test.high",
+        severity="high",
+    )
+
+    reports = [
+        make_report(
+            module_id="finding_module",
+            findings=[finding],
+        ),
+        make_report(
+            module_id="failing_module",
+            success=False,
+            error="RuntimeError",
+        ),
+    ]
+
+    decision = policy.evaluate(reports, mode)
+
+    assert decision.action == expected_action
+    assert finding in decision.findings
+    assert any("RuntimeError" in error for error in decision.inspection_errors)
+
+
+def test_policy_aggregates_findings_and_multiple_inspection_failures(policy):
+    low_finding = make_finding(
+        rule_id="test.low",
+        severity="low",
+    )
+    high_finding = make_finding(
+        rule_id="test.high",
+        severity="high",
+    )
+
+    reports = [
+        make_report(
+            module_id="module_one",
+            findings=[low_finding],
+        ),
+        make_report(
+            module_id="module_two",
+            findings=[high_finding],
+        ),
+        make_report(
+            module_id="module_three",
+            success=False,
+            error="TimeoutError",
+        ),
+        make_report(
+            module_id="module_four",
+            success=False,
+            error="ValueError",
+        ),
+    ]
+
+    decision = policy.evaluate(reports, "alert")
+
+    assert decision.action == "block"
+
+    assert {finding.rule_id for finding in decision.findings} == {
+        "test.low",
+        "test.high",
+    }
+
+    assert len(decision.inspection_errors) == 2
+    assert any(
+        "module_three" in error and "TimeoutError" in error
+        for error in decision.inspection_errors
+    )
+    assert any(
+        "module_four" in error and "ValueError" in error
+        for error in decision.inspection_errors
+    )
