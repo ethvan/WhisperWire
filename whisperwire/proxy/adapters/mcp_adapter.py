@@ -241,7 +241,9 @@ class MCPAdapter:
             raise ValueError("Unable to parse outbound MCP response as JSON") from exc
 
         response_messages = (
-            response_payload if isinstance(response_payload, list) else [response_payload]
+            response_payload
+            if isinstance(response_payload, list)
+            else [response_payload]
         )
         if not all(isinstance(message, dict) for message in response_messages):
             raise ValueError("Outbound JSON-RPC response must contain objects")
