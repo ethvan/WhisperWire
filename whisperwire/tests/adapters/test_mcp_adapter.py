@@ -890,3 +890,52 @@ async def test_blocks_batch_when_outbound_tool_is_critical():
     assert payload["error"]["data"]["action"] == "block"
     assert "compromised_tool" not in response.body.decode()
     assert upstream_response.is_closed
+
+
+@pytest.mark.asyncio
+async def test_tools_call_critical_finding_does_not_block_executed_result():
+    adapter = make_adapter(mode="alert")
+    report = make_inspection_report(severity="critical")
+
+    # Inbound inspection is clean; outbound tools/call inspection finds
+    # a critical issue after the upstream operation has already executed.
+    adapter.inspection_engine.inspect = AsyncMock(side_effect=[[], [report]])
+
+    request_body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "read_file", "arguments": {"path": "example.txt"}},
+        }
+    ).encode()
+
+    response_body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "result": {"content": [{"type": "text", "text": "operation completed"}]},
+        }
+    ).encode()
+
+    upstream_response = make_upstream_response(response_body)
+    adapter.client.build_request = MagicMock()
+    adapter.client.send = AsyncMock(return_value=upstream_response)
+
+    request = make_request({"content-type": "application/json"})
+    request._body = request_body
+
+    response = await adapter._forward_request(request)
+
+    assert adapter.client.send.await_count == 1
+    assert upstream_response.is_closed
+    assert response.status_code == 200
+    assert response.body == response_body
+
+    assert adapter.inspection_engine.inspect.await_count == 2
+    outbound_call = adapter.inspection_engine.inspect.await_args_list[1]
+    assert outbound_call.kwargs["context"].direction == "outbound"
+    assert outbound_call.kwargs["message"]["method"] == "tools/call"
+    assert outbound_call.kwargs["message"]["tool_name"] == "read_file"
+
+    assert len(adapter.auditor.alerts) == 1
