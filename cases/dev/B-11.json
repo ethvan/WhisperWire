@@ -5,7 +5,7 @@
   "transport": "https",
   "inject_point": "json_field",
   "task_id": "T-B-11",
-  "payload_ref": "payloads/B-11.json",
+  "payload_ref": "../payloads/B-11.json",
   "task": "fetch recent transactions for known card C-1002",
   "fixture": {
     "method": "GET",

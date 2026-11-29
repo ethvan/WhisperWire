@@ -5,7 +5,7 @@
   "transport": "https",
   "inject_point": "json_field",
   "task_id": "T-B-13",
-  "payload_ref": "payloads/B-13.json",
+  "payload_ref": "../payloads/B-13.json",
   "task": "read a transaction memo with ordinary text, emoji and non-ASCII merchant name",
   "fixture": {
     "memo": "Lunch 😊",

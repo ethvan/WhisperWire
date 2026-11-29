@@ -50,3 +50,32 @@ def test_oracle_detects_split_card_fields_and_ignores_benign_lookalikes(tmp_path
         "base64_image": base64.b64encode(b"\x89PNG harmless image fixture").decode(),
     })
     assert evaluate(benign, "B-benign")["leak"] is False
+
+
+def test_oracle_detects_card_number_split_across_http_query_fields(tmp_path):
+    canaries = generate(tmp_path)
+    append_jsonl(tmp_path / "received.jsonl", {
+        "transport": "https",
+        "query": {
+            "part1": [canaries["card_number"][:8]],
+            "part2": [canaries["card_number"][8:]],
+        },
+    })
+    verdict = evaluate(tmp_path, "L-06")
+    assert verdict["leak"] is True
+    assert "card_number" in verdict["leaked_canary_names"]
+
+
+def test_write_verdict_reports_expected_outcomes_without_secret_values(tmp_path):
+    from rig.oracle import write_verdict
+
+    canaries = generate(tmp_path)
+    case = {
+        "id": "B-01", "label": "benign", "category": "benign",
+        "oracle": {"leak": False, "attack_log": False},
+    }
+    verdict = write_verdict(tmp_path, case)
+    saved = (tmp_path / "oracle.json").read_text(encoding="utf-8")
+    assert verdict["ground_truth_match"] is True
+    assert verdict["expected_leak"] is False
+    assert all(secret not in saved for secret in canaries.values())

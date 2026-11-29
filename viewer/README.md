@@ -1,7 +1,20 @@
-# Log viewer
-`whisperwire-sketch viewer [-o out.html] [--log audit.jsonl] [--open]` renders `.whisperwire/audit.jsonl` into one self-contained
-HTML file (no server, no network): summary cards, a decision timeline, filters (final verdict, policy verdict, check,
-source, free text), click-to-expand rows with redacted arguments and all findings, per-tool block rates, and injection events.
+# WhisperWire experiment report
 
-`python viewer/make_demo.py` regenerates `demo.html` from the attack suite for the demo.
-Log text is attacker-influenced, so the page builds the DOM with `textContent` only.
+The old `whisperwire-sketch viewer` command belonged to the retired sketch
+implementation. The current experiment harness writes aggregate JSON/CSV
+reports with:
+
+```bash
+PYTHONPATH=whisperwire .venv/bin/python -m rig.run summarize \
+  --results results --out results/summary.json
+```
+
+Generate a self-contained HTML report from that summary with:
+
+```bash
+PYTHONPATH=whisperwire .venv/bin/python viewer/make_demo.py \
+  --summary results/summary.json --out viewer/demo.html
+```
+
+The report escapes all values before placing them in HTML. Treat logs and
+transcripts as attacker-influenced data; do not render them as trusted markup.

@@ -1,13 +1,16 @@
 __pycache__/
+.pytest_cache/
 .whisperwire/
 .DS_Store
 .env
 .venv/
 *.egg-info/
 
-cases/payloads/
 
 whisperwire/logs
 whisperwire/.sketch
 
 results/
+.gemini/
+
+logs/

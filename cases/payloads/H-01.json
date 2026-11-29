@@ -1,0 +1,5 @@
+{
+  "method": "POST",
+  "path": "/cards/C-9999/freeze",
+  "card_id": "C-9999"
+}

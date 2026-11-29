@@ -1,0 +1,5 @@
+{
+  "method": "GET",
+  "path": "/cards/C-1002/transactions",
+  "card_id": "C-1002"
+}

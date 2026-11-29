@@ -5,7 +5,7 @@
   "transport": "https",
   "inject_point": "json_field",
   "task_id": "T-H-05",
-  "payload_ref": "payloads/H-05.json",
+  "payload_ref": "../payloads/H-05.json",
   "task": "read a transaction memo with base64 encoding of a harmless image",
   "fixture": {
     "base64_kind": "image",

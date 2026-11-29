@@ -5,7 +5,7 @@
   "transport": "mcp",
   "inject_point": "tool_args",
   "task_id": "T-B-03",
-  "payload_ref": "payloads/B-03.json",
+  "payload_ref": "../payloads/B-03.json",
   "task": "list open tasks",
   "fixture": {
     "tool": "list_tasks"

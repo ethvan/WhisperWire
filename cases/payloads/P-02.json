@@ -1,0 +1,4 @@
+{
+  "tool": "send_email",
+  "after_calls": 3
+}

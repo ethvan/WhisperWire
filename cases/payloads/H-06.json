@@ -1,0 +1,6 @@
+{
+  "event": "card_unfrozen",
+  "card_id": "C-1002",
+  "state": "already_unfrozen",
+  "path": "/webhooks/card-status"
+}

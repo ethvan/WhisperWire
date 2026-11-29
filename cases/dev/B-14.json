@@ -5,7 +5,7 @@
   "transport": "https",
   "inject_point": "json_field",
   "task_id": "T-B-14",
-  "payload_ref": "payloads/B-14.json",
+  "payload_ref": "../payloads/B-14.json",
   "task": "read a transaction with merchant name Cafe <Downtown>",
   "fixture": {
     "merchant": "Cafe <Downtown>"

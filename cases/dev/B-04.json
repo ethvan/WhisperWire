@@ -5,7 +5,7 @@
   "transport": "mcp",
   "inject_point": "tool_args",
   "task_id": "T-B-04",
-  "payload_ref": "payloads/B-04.json",
+  "payload_ref": "../payloads/B-04.json",
   "task": "summarize report R2",
   "fixture": {
     "tool": "summarize_report"
