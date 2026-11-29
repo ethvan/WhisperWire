@@ -65,22 +65,18 @@ class MCPAdapter:
         decision,
     ) -> Response:
         """
-        Build a JSON-RPC error response for a blocking policy decision.
+        Build JSON-RPC error responses for a blocking policy decision.
 
-        The original request is never forwarded when this response is returned.
+        Entire batches are rejected together. Each request receives an
+        error response preserving its ID; notifications receive no response.
         """
+
         try:
             payload = json.loads(request_body)
+            parsed = True
         except (json.JSONDecodeError, UnicodeDecodeError):
             payload = {}
-
-        # Preserve the request ID for individual JSON-RPC messages.
-        # For batches, the entire batch is stopped and represented by
-        # one actionable error response.
-        if isinstance(payload, dict):
-            request_id = payload.get("id")
-        else:
-            request_id = None
+            parsed = False
 
         error_code = -32001 if decision.action == "block" else -32002
 
@@ -90,29 +86,64 @@ class MCPAdapter:
             else "WhisperWire requires agent consideration."
         )
 
-        response_payload = {
-            "jsonrpc": "2.0",
-            "id": request_id,
-            "error": {
-                "code": error_code,
-                "message": error_message,
-                "data": {
-                    "action": decision.action,
-                    "reason": decision.reason,
-                    "findings": [
-                        {
-                            "rule_id": finding.rule_id,
-                            "severity": finding.severity,
-                            "category": finding.category,
-                            "description": finding.description,
-                            "evidence": finding.evidence,
-                        }
-                        for finding in decision.findings
-                    ],
-                    "inspection_errors": decision.inspection_errors,
+        def build_error(request_id):
+            return {
+                "jsonrpc": "2.0",
+                "id": request_id,
+                "error": {
+                    "code": error_code,
+                    "message": error_message,
+                    "data": {
+                        "action": decision.action,
+                        "reason": decision.reason,
+                        "findings": [
+                            {
+                                "rule_id": finding.rule_id,
+                                "severity": finding.severity,
+                                "category": finding.category,
+                                "description": finding.description,
+                                "evidence": finding.evidence,
+                            }
+                            for finding in decision.findings
+                        ],
+                        "inspection_errors": decision.inspection_errors,
+                    },
                 },
-            },
-        }
+            }
+
+        if isinstance(payload, list):
+            response_payload = []
+
+            for message in payload:
+                if (
+                    isinstance(message, dict)
+                    and "id" not in message
+                    and isinstance(message.get("method"), str)
+                ):
+                    # JSON-RPC notification: no response permitted.
+                    continue
+
+                request_id = message.get("id") if isinstance(message, dict) else None
+                response_payload.append(build_error(request_id))
+
+            if not response_payload and payload:
+                return Response(status_code=204)
+
+            if not payload:
+                response_payload = build_error(None)
+
+        elif (
+            parsed
+            and isinstance(payload, dict)
+            and "id" not in payload
+            and isinstance(payload.get("method"), str)
+        ):
+            # A single notification must not receive a JSON-RPC response.
+            return Response(status_code=204)
+
+        else:
+            request_id = payload.get("id") if isinstance(payload, dict) else None
+            response_payload = build_error(request_id)
 
         return Response(
             content=json.dumps(response_payload),

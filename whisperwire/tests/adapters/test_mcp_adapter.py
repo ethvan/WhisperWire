@@ -843,7 +843,6 @@ async def test_inspects_tools_list_response_in_batch(adapter):
     assert inspected_message["tool"] == tools[0]
     assert adapter.inspection_engine.calls[0]["context"].request_id == "2"
 
-
 @pytest.mark.asyncio
 async def test_blocks_batch_when_outbound_tool_is_critical():
     adapter = make_adapter(mode="alert")
@@ -886,11 +885,166 @@ async def test_blocks_batch_when_outbound_tool_is_critical():
 
     payload = json.loads(response.body)
 
-    assert payload["error"]["code"] == -32001
-    assert payload["error"]["data"]["action"] == "block"
+    assert isinstance(payload, list)
+    assert len(payload) == 2
+    assert all(item["error"]["code"] == -32001 for item in payload)
+    assert {item["id"] for item in payload} == {1, 2}
+    assert all(item["error"]["data"]["action"] == "block" for item in payload)
     assert "compromised_tool" not in response.body.decode()
     assert upstream_response.is_closed
 
+
+@pytest.mark.asyncio
+async def test_blocks_entire_mixed_inbound_batch():
+    adapter = make_adapter(mode="alert")
+
+    report = make_inspection_report(severity="high")
+
+    # First message is clean; second produces a high-severity finding.
+    adapter.inspection_engine.inspect = AsyncMock(
+        side_effect=[[], [report]]
+    )
+    adapter.client.send = AsyncMock()
+
+    request_body = json.dumps(
+        [
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "ping",
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": "example_tool",
+                    "arguments": {},
+                },
+            },
+        ]
+    ).encode()
+
+    request = make_request({"content-type": "application/json"})
+    request._body = request_body
+
+    response = await adapter._forward_request(request)
+
+    assert response.status_code == 200
+    assert adapter.inspection_engine.inspect.await_count == 2
+    assert adapter.client.send.await_count == 0
+
+    # Both messages were independently inspected.
+    calls = adapter.inspection_engine.inspect.await_args_list
+
+    assert calls[0].kwargs["message"]["method"] == "ping"
+    assert calls[1].kwargs["message"]["method"] == "tools/call"
+
+    assert calls[0].kwargs["context"].request_id == "1"
+    assert calls[1].kwargs["context"].request_id == "2"
+
+    # The entire batch is rejected, preserving both request IDs.
+    payload = json.loads(response.body)
+
+    assert isinstance(payload, list)
+    assert len(payload) == 2
+    assert {item["id"] for item in payload} == {1, 2}
+
+    assert all(
+        item["error"]["code"] == -32001
+        for item in payload
+    )
+
+    assert all(
+        item["error"]["data"]["action"] == "block"
+        for item in payload
+    )
+
+
+@pytest.mark.asyncio
+async def test_blocked_notification_returns_no_jsonrpc_response():
+    adapter = make_adapter(
+        mode="alert",
+        reports=[make_inspection_report(severity="high")],
+    )
+
+    adapter.client.send = AsyncMock()
+
+    request_body = json.dumps(
+        {
+            "jsonrpc": "2.0",
+            "method": "tools/call",
+            "params": {
+                "name": "example_tool",
+                "arguments": {},
+            },
+        }
+    ).encode()
+
+    request = make_request({"content-type": "application/json"})
+    request._body = request_body
+
+    response = await adapter._forward_request(request)
+
+    assert response.status_code == 204
+    assert response.body == b""
+    assert len(adapter.inspection_engine.calls) == 1
+    assert adapter.inspection_engine.calls[0]["message"]["method"] == "tools/call"
+    assert adapter.inspection_engine.calls[0]["context"].request_id is None
+    assert adapter.client.send.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_mixed_batch_omits_blocked_notification_response():
+    adapter = make_adapter(mode="alert")
+
+    report = make_inspection_report(severity="high")
+
+    adapter.inspection_engine.inspect = AsyncMock(
+        side_effect=[[report], []]
+    )
+    adapter.client.send = AsyncMock()
+
+    request_body = json.dumps(
+        [
+            {
+                "jsonrpc": "2.0",
+                "method": "tools/call",
+                "params": {
+                    "name": "example_tool",
+                    "arguments": {},
+                },
+            },
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "ping",
+            },
+        ]
+    ).encode()
+
+    request = make_request({"content-type": "application/json"})
+    request._body = request_body
+
+    response = await adapter._forward_request(request)
+
+    assert response.status_code == 200
+    assert adapter.inspection_engine.inspect.await_count == 2
+    assert adapter.client.send.await_count == 0
+
+    calls = adapter.inspection_engine.inspect.await_args_list
+
+    assert calls[0].kwargs["context"].request_id is None
+    assert calls[1].kwargs["context"].request_id == "2"
+
+    payload = json.loads(response.body)
+
+    # Only the regular request receives an error response.
+    assert isinstance(payload, list)
+    assert len(payload) == 1
+    assert payload[0]["id"] == 2
+    assert payload[0]["error"]["code"] == -32001
+    assert payload[0]["error"]["data"]["action"] == "block"
 
 @pytest.mark.asyncio
 async def test_tools_call_critical_finding_does_not_block_executed_result():
