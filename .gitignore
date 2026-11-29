@@ -14,3 +14,5 @@ results/
 .gemini/
 
 logs/
+
+smoke/*.json

@@ -1,3 +1,4 @@
+import json
 import argparse
 import os
 
@@ -102,6 +103,22 @@ def parse_config() -> ProxyConfig:
     if not args.upstream.startswith(("http://", "https://")):
         parser.error("Upstream must be an HTTP or HTTPS URL.")
 
+    known_secrets = set()
+    if args.secrets is not None:
+        try:
+            with args.secrets.open("r", encoding="utf-8") as file:
+                secrets_data = json.load(file)
+        except (OSError, json.JSONDecodeError) as exc:
+            parser.error(f"Unable to load secrets file: {exc}")
+
+        if not isinstance(secrets_data, list) or not all(
+            isinstance(secret, str) and secret
+            for secret in secrets_data
+        ):
+            parser.error("Secrets file must contain a JSON array of non-empty strings.")
+
+        known_secrets = set(secrets_data)
+
     return ProxyConfig(
         listen_host=args.listen_host,
         listen_port=args.listen_port,
@@ -111,4 +128,5 @@ def parse_config() -> ProxyConfig:
         rules_file=args.rules,
         pins_file=args.pins,
         log_bodies=args.log_bodies,
+        known_secrets=known_secrets
     )

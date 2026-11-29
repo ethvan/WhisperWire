@@ -7,7 +7,6 @@ services:
     container_name: mcp-server
     ports:
       - "9000:9000"
-
   whisperwire:
     build:
       context: .
@@ -17,9 +16,22 @@ services:
       - mcp-server
     ports:
       - "8080:8080"
+    command:
+      - uv
+      - run
+      - --no-sync
+      - python
+      - whisperwire.py
+      - --mode
+      - ask
+      - --pins
+      - /app/smoke/tool_pins.json
+      - --secrets
+      - /app/smoke/secrets.json
     environment:
       WHISPERWIRE_HOST: "0.0.0.0"
       WHISPERWIRE_PORT: "8080"
       WHISPERWIRE_UPSTREAM: "http://mcp-server:9000/mcp"
     volumes:
       - ./logs:/app/logs
+      - ./smoke:/app/smoke
