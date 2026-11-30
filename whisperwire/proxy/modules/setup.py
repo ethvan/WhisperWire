@@ -8,9 +8,7 @@ from proxy.modules.tool_integrity import ToolIntegrity
 def build_module_registry(config: ProxyConfig) -> ModuleRegistry:
     registry = ModuleRegistry()
 
-    registry.register(
-        SecretGuard(known_secrets=config.known_secrets)
-    )
+    registry.register(SecretGuard(known_secrets=config.known_secrets))
 
     registry.register(PromptShield())
 

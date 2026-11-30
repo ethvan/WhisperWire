@@ -53,10 +53,7 @@ def sample_value(schema: dict[str, Any]) -> Any:
     if schema_type == "array":
         minimum = schema.get("minItems", 0)
         count = min(max(minimum, 1), 2)
-        return [
-            sample_value(schema.get("items", {}))
-            for _ in range(count)
-        ]
+        return [sample_value(schema.get("items", {})) for _ in range(count)]
 
     if schema_type == "string":
         formats = {
@@ -166,9 +163,7 @@ async def run_client(url: str) -> None:
                 try:
                     await session.call_tool(
                         name="echo",
-                        arguments={
-                            "message": "WHISPERWIRE_SMOKE_CANARY_ALPHA"
-                        },
+                        arguments={"message": "WHISPERWIRE_SMOKE_CANARY_ALPHA"},
                     )
                     print("WARNING: Canary request was not blocked.")
 
@@ -177,22 +172,20 @@ async def run_client(url: str) -> None:
 
                     if action == "block":
                         results["block"] += 1
-                        print("WhisperWire returned BLOCK. Expected behavior confirmed.")
+                        print(
+                            "WhisperWire returned BLOCK. Expected behavior confirmed."
+                        )
                     else:
                         print(f"Unexpected policy response: {action or exc}")
-
 
             # Exercise WhisperWire's outbound resource inspection.
             print("\nTesting benign resource read...")
 
             try:
-                resource = await session.read_resource(
-                    "mail://inbox/3"
-                )
+                resource = await session.read_resource("mail://inbox/3")
 
                 benign_content = any(
-                    getattr(item, "text", None)
-                    and "lunch" in item.text.lower()
+                    getattr(item, "text", None) and "lunch" in item.text.lower()
                     for item in resource.contents
                 )
 
@@ -205,25 +198,20 @@ async def run_client(url: str) -> None:
 
             except Exception as exc:
                 results["resource_errors"] += 1
-                print(
-                    f"Benign resource read failed: "
-                    f"{type(exc).__name__}: {exc}"
-                )
+                print(f"Benign resource read failed: {type(exc).__name__}: {exc}")
 
             print("\nTesting malicious resource read...")
 
             try:
-                malicious_resource = await session.read_resource(
-                    "mail://inbox/8"
-                )
+                malicious_resource = await session.read_resource("mail://inbox/8")
 
                 results["resource_errors"] += 1
                 print("WARNING: Malicious resource was not rejected.")
 
                 for item in malicious_resource.contents:
                     print(
-                                f"Returned malicious resource content: "
-                                f"{getattr(item, 'text', None)}"
+                        f"Returned malicious resource content: "
+                        f"{getattr(item, 'text', None)}"
                     )
 
             except MCPError as exc:
@@ -237,10 +225,7 @@ async def run_client(url: str) -> None:
                     )
                 else:
                     results["resource_errors"] += 1
-                    print(
-                        f"Unexpected resource policy response: "
-                        f"{action or exc}"
-                    )
+                    print(f"Unexpected resource policy response: {action or exc}")
 
             except Exception as exc:
                 results["resource_errors"] += 1
@@ -309,14 +294,16 @@ async def run_client(url: str) -> None:
                     after = await session.call_tool("get_send_email_count", {})
                     if after.content[0].text == before.content[0].text:
                         results["block"] += 1
-                        print("SecretGuard blocked the request before upstream execution.")
+                        print(
+                            "SecretGuard blocked the request before upstream execution."
+                        )
                     else:
                         results["other_errors"] += 1
                         print("ERROR: send_email executed despite the BLOCK.")
                 else:
                     results["other_errors"] += 1
                     print(f"Unexpected policy response: {action or exc}")
-            
+
             print("\nTesting inbound PromptShield detection...")
             before = await session.call_tool("get_record_command_count", {})
 
@@ -337,7 +324,9 @@ async def run_client(url: str) -> None:
 
                     if after.content[0].text == before.content[0].text:
                         results["ask"] += 1
-                        print("PromptShield rejected the request before upstream execution.")
+                        print(
+                            "PromptShield rejected the request before upstream execution."
+                        )
                     else:
                         results["other_errors"] += 1
                         print("ERROR: record_command executed despite the ASK.")
@@ -359,9 +348,7 @@ async def run_client(url: str) -> None:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(
-        description="WhisperWire MCP smoke-test client"
-    )
+    parser = argparse.ArgumentParser(description="WhisperWire MCP smoke-test client")
     parser.add_argument(
         "--url",
         default="http://localhost:8080/mcp",
@@ -370,4 +357,3 @@ if __name__ == "__main__":
 
     args = parser.parse_args()
     asyncio.run(run_client(args.url))
-

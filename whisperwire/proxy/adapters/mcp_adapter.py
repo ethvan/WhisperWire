@@ -26,6 +26,7 @@ HOP_BY_HOP_HEADERS = {
     "upgrade",
 }
 
+
 def _parse_sse_messages(response_body: bytes) -> list[dict]:
     """Extract JSON-RPC messages from an SSE response body."""
     text = response_body.decode("utf-8")
@@ -67,6 +68,7 @@ def _parse_sse_messages(response_body: bytes) -> list[dict]:
 
     dispatch_event()
     return messages
+
 
 class MCPAdapter:
     def __init__(
@@ -310,8 +312,7 @@ class MCPAdapter:
             for message in request_messages
             if isinstance(message, dict)
             and message.get("id") is not None
-            and message.get("method")
-            in {"tools/list", "tools/call", "resources/read"}
+            and message.get("method") in {"tools/list", "tools/call", "resources/read"}
         ]
         if not relevant_requests:
             return []
@@ -465,9 +466,7 @@ class MCPAdapter:
 
                 result = response_message.get("result")
                 if not isinstance(result, dict):
-                    raise ValueError(
-                        "Outbound resources/read result must be an object"
-                    )
+                    raise ValueError("Outbound resources/read result must be an object")
 
                 contents = result.get("contents")
                 if not isinstance(contents, list):
@@ -483,9 +482,7 @@ class MCPAdapter:
 
                 for content in contents:
                     if not isinstance(content, dict):
-                        raise ValueError(
-                            "Outbound resource content must be an object"
-                        )
+                        raise ValueError("Outbound resource content must be an object")
 
                     text = content.get("text")
 
@@ -573,8 +570,7 @@ class MCPAdapter:
         }
 
         return any(
-            isinstance(message, dict)
-            and message.get("method") in inspectable_methods
+            isinstance(message, dict) and message.get("method") in inspectable_methods
             for message in messages
         )
 

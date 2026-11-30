@@ -29,7 +29,7 @@ class ProxyConfig:
 
     # Logging options
     log_bodies: bool
-    
+
     # Canaries; Manually provided within MCP, to be supplied via config long-term
     known_secrets: set[str] = field(default_factory=set)
 
@@ -112,8 +112,7 @@ def parse_config() -> ProxyConfig:
             parser.error(f"Unable to load secrets file: {exc}")
 
         if not isinstance(secrets_data, list) or not all(
-            isinstance(secret, str) and secret
-            for secret in secrets_data
+            isinstance(secret, str) and secret for secret in secrets_data
         ):
             parser.error("Secrets file must contain a JSON array of non-empty strings.")
 
@@ -128,5 +127,5 @@ def parse_config() -> ProxyConfig:
         rules_file=args.rules,
         pins_file=args.pins,
         log_bodies=args.log_bodies,
-        known_secrets=known_secrets
+        known_secrets=known_secrets,
     )

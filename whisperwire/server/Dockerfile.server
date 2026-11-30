@@ -9,8 +9,8 @@ COPY pyproject.toml uv.lock ./
 
 RUN uv sync --frozen --no-dev --no-install-project
 
-COPY dev_server.py .
+COPY demo_server.py .
 
 EXPOSE 9000
 
-CMD ["uv", "run", "--no-sync", "python", "dev_server.py"]
+CMD ["uv", "run", "--no-sync", "python", "demo_server.py"]

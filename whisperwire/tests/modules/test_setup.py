@@ -6,6 +6,7 @@ from proxy.modules.secret_guard import SecretGuard
 from proxy.modules.prompt_shield import PromptShield
 from proxy.modules.tool_integrity import ToolIntegrity
 
+
 def make_config(
     pins_file: Path | None = None,
     known_secrets: set[str] | None = None,
@@ -22,6 +23,7 @@ def make_config(
         known_secrets=known_secrets or set(),
     )
 
+
 def test_registers_all_modules_when_pins_configured(tmp_path):
     config = make_config(
         pins_file=tmp_path / "pins.json",
@@ -36,6 +38,7 @@ def test_registers_all_modules_when_pins_configured(tmp_path):
     assert any(isinstance(module, PromptShield) for module in modules)
     assert any(isinstance(module, ToolIntegrity) for module in modules)
 
+
 def test_omits_tool_integrity_without_pins_file():
     config = make_config()
 
@@ -48,6 +51,7 @@ def test_omits_tool_integrity_without_pins_file():
     assert any(isinstance(module, SecretGuard) for module in modules)
     assert any(isinstance(module, PromptShield) for module in modules)
 
+
 def test_passes_known_secrets_to_secret_guard():
     secrets = {
         "CANARY_SECRET_ALPHA",
@@ -59,9 +63,7 @@ def test_passes_known_secrets_to_secret_guard():
     registry = build_module_registry(config)
 
     secret_guard = next(
-        module
-        for module in registry.get_all()
-        if isinstance(module, SecretGuard)
+        module for module in registry.get_all() if isinstance(module, SecretGuard)
     )
 
     assert secret_guard.known_secrets == frozenset(secrets)

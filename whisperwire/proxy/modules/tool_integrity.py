@@ -224,7 +224,7 @@ class ToolIntegrity:
 
         if context.direction != "outbound":
             return InspectionReport(module_id=self.id)
-        
+
         if message.get("method") != "tools/list":
             return InspectionReport(module_id=self.id)
 
