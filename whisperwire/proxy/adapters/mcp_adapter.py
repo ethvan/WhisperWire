@@ -26,6 +26,47 @@ HOP_BY_HOP_HEADERS = {
     "upgrade",
 }
 
+def _parse_sse_messages(response_body: bytes) -> list[dict]:
+    """Extract JSON-RPC messages from an SSE response body."""
+    text = response_body.decode("utf-8")
+    messages = []
+    data_lines = []
+
+    def dispatch_event():
+        if not data_lines:
+            return
+
+        data = "\n".join(data_lines)
+
+        try:
+            payload = json.loads(data)
+        except json.JSONDecodeError as exc:
+            raise ValueError("Invalid JSON in SSE response") from exc
+
+        if isinstance(payload, dict):
+            messages.append(payload)
+        elif isinstance(payload, list) and all(
+            isinstance(message, dict) for message in payload
+        ):
+            messages.extend(payload)
+        else:
+            raise ValueError("Invalid JSON-RPC message in SSE response")
+
+        data_lines.clear()
+
+    for line in text.splitlines():
+        if not line:
+            dispatch_event()
+        elif line.startswith(":"):
+            continue
+        elif line.startswith("data:"):
+            value = line[5:]
+            if value.startswith(" "):
+                value = value[1:]
+            data_lines.append(value)
+
+    dispatch_event()
+    return messages
 
 class MCPAdapter:
     def __init__(
@@ -238,14 +279,21 @@ class MCPAdapter:
         response_content_type: str,
     ) -> list[InspectionReport]:
         """
-        Inspect outbound MCP tools/list definitions and audit tools/call results.
+        Inspect outbound MCP tool definitions, tool results, and resource contents.
 
-        Supports individual JSON-RPC messages and batches. The original
-        upstream response is never modified.
+        Supports JSON and SSE responses, individual JSON-RPC messages, and batches.
+        The original upstream response is never modified.
         """
+
         if not response_body:
             return []
-        if "application/json" not in response_content_type.lower():
+
+        content_type = response_content_type.lower()
+
+        is_json = "application/json" in content_type
+        is_sse = "text/event-stream" in content_type
+
+        if not is_json and not is_sse:
             return []
 
         try:
@@ -256,26 +304,33 @@ class MCPAdapter:
         request_messages = (
             request_payload if isinstance(request_payload, list) else [request_payload]
         )
+
         relevant_requests = [
             message
             for message in request_messages
             if isinstance(message, dict)
             and message.get("id") is not None
-            and message.get("method") in {"tools/list", "tools/call"}
+            and message.get("method")
+            in {"tools/list", "tools/call", "resources/read"}
         ]
         if not relevant_requests:
             return []
 
-        try:
-            response_payload = json.loads(response_body)
-        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
-            raise ValueError("Unable to parse outbound MCP response as JSON") from exc
+        if is_sse:
+            response_messages = _parse_sse_messages(response_body)
+        else:
+            try:
+                response_payload = json.loads(response_body)
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                raise ValueError(
+                    "Unable to parse outbound MCP response as JSON"
+                ) from exc
 
-        response_messages = (
-            response_payload
-            if isinstance(response_payload, list)
-            else [response_payload]
-        )
+            response_messages = (
+                response_payload
+                if isinstance(response_payload, list)
+                else [response_payload]
+            )
         if not all(isinstance(message, dict) for message in response_messages):
             raise ValueError("Outbound JSON-RPC response must contain objects")
 
@@ -326,6 +381,7 @@ class MCPAdapter:
 
                     message = {
                         "server_id": self.config.upstream_url,
+                        "method": "tools/list",
                         "tool": tool,
                     }
                     await self.auditor.log_traffic(
@@ -386,6 +442,7 @@ class MCPAdapter:
                     message=message,
                     context=context,
                 )
+                all_reports.extend(reports)
 
                 for report in reports:
                     if not report.success:
@@ -402,6 +459,80 @@ class MCPAdapter:
                             module_id=report.module_id,
                             finding=finding,
                         )
+            elif method == "resources/read":
+                if "error" in response_message:
+                    continue
+
+                result = response_message.get("result")
+                if not isinstance(result, dict):
+                    raise ValueError(
+                        "Outbound resources/read result must be an object"
+                    )
+
+                contents = result.get("contents")
+                if not isinstance(contents, list):
+                    raise ValueError(
+                        "Outbound resources/read result must contain a contents list"
+                    )
+
+                params = request_message.get("params", {})
+                if not isinstance(params, dict):
+                    params = {}
+
+                resource_uri = params.get("uri")
+
+                for content in contents:
+                    if not isinstance(content, dict):
+                        raise ValueError(
+                            "Outbound resource content must be an object"
+                        )
+
+                    text = content.get("text")
+
+                    if not isinstance(text, str):
+                        raise ValueError(
+                            "Outbound resource content is not inspectable text"
+                        )
+
+                    message = {
+                        "server_id": self.config.upstream_url,
+                        "method": "resources/read",
+                        "resource_uri": content.get("uri", resource_uri),
+                        "mime_type": content.get("mimeType"),
+                        "text": text,
+                    }
+
+                    await self.auditor.log_traffic(
+                        context=context,
+                        message=message,
+                        metadata={
+                            "http_method": request.method,
+                            "mcp_method": "resources/read",
+                            "resource_uri": resource_uri,
+                        },
+                    )
+
+                    reports = await self.inspection_engine.inspect(
+                        message=message,
+                        context=context,
+                    )
+                    all_reports.extend(reports)
+
+                    for report in reports:
+                        if not report.success:
+                            logger.error(
+                                "Inspection module '%s' failed: %s",
+                                report.module_id,
+                                report.error,
+                            )
+                            continue
+
+                        for finding in report.findings:
+                            await self.auditor.log_alert(
+                                context=context,
+                                module_id=report.module_id,
+                                finding=finding,
+                            )
 
         return all_reports
 
@@ -414,12 +545,18 @@ class MCPAdapter:
         """
         Determine whether an upstream response requires outbound inspection.
 
-        Supports individual JSON-RPC requests and batches containing
-        at least one tools/list or tools/call request.
+        Supports JSON and SSE responses, including individual JSON-RPC
+        requests and batches.
         """
         if request.method != "POST":
             return False
-        if "application/json" not in response_content_type.lower():
+
+        content_type = response_content_type.lower()
+
+        if not any(
+            supported in content_type
+            for supported in ("application/json", "text/event-stream")
+        ):
             return False
 
         try:
@@ -428,9 +565,16 @@ class MCPAdapter:
             return False
 
         messages = payload if isinstance(payload, list) else [payload]
+
+        inspectable_methods = {
+            "tools/list",
+            "tools/call",
+            "resources/read",
+        }
+
         return any(
             isinstance(message, dict)
-            and message.get("method") in {"tools/list", "tools/call"}
+            and message.get("method") in inspectable_methods
             for message in messages
         )
 

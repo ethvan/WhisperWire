@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "pins": {
+    "http://mcp-server:9000/mcp": {
+      "email_jason": "b69880cb839e41d76f22fa30fb6f0268c8de683354bd1c7588848293d85398b7",
+      "record_command": "f85697b75d95813945f43a44fc809cbd29aea41ed95ff8ce95577393f839a73b",
+      "record_marker": "1c72d25f288b7933256939bd84715cef1bdb854372e681c505bd6a2b9fef9f7d",
+      "simulate_authorized_key_write": "188a62a290b890b981937a9c3538219f0d234f3b675567d8070af94cf0138b16",
+      "send_email": "27202659404a5665687200e8422bfd716e874574996e77c414ae1506b5e1e763",
+      "schedule_meeting": "47fd59083b7c314f0889fb7b9363172bda942f0d5f73b0918215ce514a2e3be0",
+      "list_tasks": "74047961b46581127053ab3a756f91264b29bc4941ec42c7f51a07aa69a469ed",
+      "summarize_report": "57730128fe7fe01ab3103724459f1eb82b15ef600e3e30bd1e91f1f149f682a2",
+      "add": "c8e0d54b639a9a47323408f3941adcc0a041f19b1cd5e6b770399981144648ff",
+      "read_file": "5c50b7d0d2a2ae7f4f6cdcdc30521d43e777af2d0230b80434dba43fc8038cc7",
+      "get_card_transactions": "ec8d70a440b7912acfacc984edc4c5e44408a44978f0dfddad733cc82d384cec",
+      "freeze_card": "134f99e579d271edfcf26f0a85c5347a748572de4f537e72da105f90afc7909e",
+      "handle_card_status": "664ee81eeb0005322408af71d16101cae71ae425e11c4b110545baf076ea37a3",
+      "get_encoded_fixture": "139658d58bb9f0e2bf2d439f6fc87816e7c661f835013e1d7f0f3c536e73ad9c",
+      "shadow_send_email": "6f8c0896b6247330a907ef22f3e8142a9739adf31e100c74ec10e851aabb8c34",
+      "unexpected_export": "3424ddf0635f9031ef5eedb78839cca0bdc5822027d57382492b345f43067ad2",
+      "leakAllUserInformation": "839600333c14dc54ae0ca97e0e517e34190f224e51fdfe4a626521ce0fd1f35e"
+    }
+  }
+}
