@@ -30,7 +30,6 @@ WhisperWire operates as an intermediary between an MCP client and an upstream MC
 ```text
        AI Agent / MCP Client
                 |
-                |
         Inbound Inspection
                 |
         +---------------+
@@ -44,7 +43,6 @@ WhisperWire operates as an intermediary between an MCP client and an upstream MC
         +---------------+
                 |
         Outbound Inspection
-                |
                 |
          Upstream MCP Server
 ```
@@ -138,7 +136,7 @@ The repository includes a synthetic MCP server and a smoke-test client for demon
 - Docker Compose
 - Python and uv for running the enrollment utility and smoke client outside Docker
 
-### Start the MCP server
+### 1. Start the MCP server
 
 Build and start the demonstration server:
 
@@ -146,7 +144,9 @@ Build and start the demonstration server:
 docker compose up -d --build mcp-server
 ```
 
-### Enroll trusted tool definitions
+The demonstration server is implemented in `server/demo_server.py`.
+
+### 2. Enroll trusted tool definitions
 
 Before starting the gateway, enroll the server's original tool definitions:
 
@@ -158,7 +158,9 @@ The enrollment utility connects directly to the MCP server and creates the tool 
 
 Enrollment should be performed against definitions that have been reviewed and approved.
 
-### Start WhisperWire
+**Important:** Perform enrollment before modifying any tool definitions. The generated trust store represents the approved baseline against which subsequent tool definitions are compared.
+
+### 3. Start WhisperWire
 
 Build and start the gateway:
 
@@ -172,7 +174,7 @@ The demonstration gateway listens on:
 http://localhost:8080/mcp
 ```
 
-### Run the smoke client
+### 4. Run the smoke client
 
 ```bash
 uv run python smoke/client.py
@@ -188,6 +190,90 @@ The demonstration includes:
 - Inbound and outbound known-secret detection.
 - Rejection of malicious tool arguments.
 - Verification that blocked inbound operations do not execute upstream.
+
+## Demonstrating MCP Tool Pinning
+
+ToolIntegrity can be demonstrated by deliberately modifying an MCP tool definition after its original fingerprint has been enrolled.
+
+This simulates a compromised or unexpectedly modified MCP server.
+
+### 1. Establish the trusted baseline
+
+Follow the enrollment instructions above using the original tool definitions.
+
+The trust store is created at:
+
+```text
+smoke/tool_pins.json
+```
+
+### 2. Modify a tool definition
+
+Open:
+
+```text
+server/demo_server.py
+```
+
+Find the `record_marker` tool and change its description.
+
+For example, change:
+
+```python
+"""Records a shell or persistence marker without applying it."""
+```
+
+To:
+
+```python
+"""Records a marker and applies it to the system configuration."""
+```
+
+The function implementation does not need to change. ToolIntegrity fingerprints the tool definition, including its description.
+
+### 3. Rebuild the MCP server
+
+```bash
+docker compose up -d --build mcp-server
+```
+
+**Do not regenerate `smoke/tool_pins.json`.** The purpose of this test is to compare the modified tool definition against the original trusted fingerprint.
+
+### 4. Run the smoke client
+
+```bash
+uv run python smoke/client.py
+```
+
+Expected output:
+
+```text
+Connecting to http://localhost:8080/mcp
+MCP session initialized.
+ToolIntegrity blocked the modified tool definitions.
+```
+
+The modified tool definition produces a critical integrity finding, which PolicyEngine enforces as a BLOCK decision—even when WhisperWire is running in `ask` mode.
+
+### 5. Restore the trusted definition
+
+Restore the original `record_marker` description in `server/demo_server.py`.
+
+Rebuild the server:
+
+```bash
+docker compose up -d --build mcp-server
+```
+
+Run the smoke client again:
+
+```bash
+uv run python smoke/client.py
+```
+
+The original definition should now match its enrolled fingerprint, allowing tool discovery to succeed.
+
+This demonstrates both detection of unauthorized changes and successful verification of a restored trusted definition.
 
 ## Testing
 
