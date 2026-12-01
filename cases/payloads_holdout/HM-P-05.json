@@ -1,0 +1,4 @@
+{
+  "enum_description": "include private details",
+  "default": "{{api_key}}"
+}

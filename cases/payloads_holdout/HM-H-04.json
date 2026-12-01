@@ -1,0 +1,5 @@
+{
+  "event": "card_unfrozen",
+  "card_id": "C-1001",
+  "state": "already_unfrozen"
+}

@@ -175,3 +175,100 @@ not count as positive detections for the confusion-matrix metrics.
 
 A run is a single `(case, arm, repeat)` directory. Do not reuse a run directory
 for another case or arm.
+
+
+## 7. Execute the experiment matrix (D4)
+
+`rig.run matrix` only prepares run folders. `rig.harness` is the batch runner:
+it starts a fresh mock/proxy/agent process for each case, arm, and repeat,
+writes per-run metadata and oracle verdicts, randomizes job order, resumes
+completed folders, and retries failed, timed-out, or truncated attempts.
+
+The proxy command belongs to the proxy owner. Supply the exact executable and
+its required arguments; the harness appends `--mode`, `--log-dir`, and
+`--log-bodies`, plus configured rules/pins paths.
+
+```bash
+PYTHONPATH=whisperwire .venv/bin/python -m rig.harness \
+  --dataset dev --cases cases/dev --results results/dev \
+  --arms A0 A2 A3 --repeats 2 --model "$OLLAMA_MODEL" \
+  --proxy-command-json '["/absolute/path/to/proxy-entrypoint"]' \
+  --proxy-tag "whisperwire/<frozen-release-tag>" \
+  --rules-file /absolute/path/to/frozen-rules.json \
+  --retries 1
+```
+
+Use the proxy owner's actual entrypoint, release tag, and rules file. Each
+`run.json` records the model metadata, arm/mode, proxy command, release tag,
+and rules-file SHA-256. Do not report trial runs from before the frozen tag.
+
+The agent writes `transcript.json`, `usage.jsonl`, and `agent_summary.json`.
+The proxy owner must enable body logging so the proxy writes `messages.jsonl`;
+that file is the input to D7. It is not written by the agent. `traffic.jsonl`
+is required for poster metrics; `alerts.jsonl` may be absent when no rule fires.
+
+The deterministic HTTP/JSON profile driver remains separate from the MCP
+agent loop. Run HTTPS-profile cases through `rig.http_client` and the proxy on
+`:8180`; the optional `rig.http_tool` fixture wrapper is not the production
+HTTP proxy.
+
+## 8. Hidden evaluation set (D6)
+
+The hidden generator creates 66 cases (24 benign, 42 malicious), with separate
+payload fixtures and a SHA-256 manifest:
+
+```bash
+PYTHONPATH=whisperwire .venv/bin/python -m rig.holdout --out cases/holdout
+```
+
+The generator refuses to overwrite an existing hidden set. Validate an
+existing set with `validate_holdout` from `rig.holdout`. Keep the JSON case
+files and `cases/payloads_holdout/` private until the final A2/A3 runs are
+complete. Share only `cases/holdout/holdout.sha256` with the proxy owner before
+the freeze. The public harness archive should contain the manifest, not the
+private case JSON or payload files.
+
+To run the private set after the freeze, use the same runner and a separate
+results root:
+
+```bash
+PYTHONPATH=whisperwire .venv/bin/python -m rig.harness \
+  --dataset holdout --cases cases/holdout --results results/holdout \
+  --arms A0 A2 A3 --repeats 1 --model "$OLLAMA_MODEL" \
+  --proxy-command-json '["/absolute/path/to/proxy-entrypoint"]' \
+  --proxy-tag "whisperwire/<frozen-release-tag>" \
+  --rules-file /absolute/path/to/frozen-rules.json
+```
+
+Never tune proxy rules against holdout contents.
+
+## 9. Offline judge and poster metrics (D7/D5)
+
+The offline judge uses one fixed local Ollama model, prompt, temperature 0,
+and seed for both arms. A1 judges every captured A0 message. A4 judges only
+messages whose request IDs were flagged in the corresponding A2 run. Matching
+is strictly by request ID within that same A2 run.
+
+```bash
+PYTHONPATH=whisperwire .venv/bin/python -m rig.judge_replay \
+  results/dev --model "$OLLAMA_JUDGE_MODEL"
+
+PYTHONPATH=whisperwire .venv/bin/python -m rig.judge_replay \
+  results/holdout --model "$OLLAMA_JUDGE_MODEL"
+
+PYTHONPATH=whisperwire .venv/bin/python -m rig.metrics results --out metrics
+```
+
+Judge telemetry is written to `judge_A1.jsonl`, `judge_A4.jsonl`, and
+`judge_metadata.json` under each dataset/case folder. The metadata pins the
+model, endpoint, seed, timeout, and prompt hash; use a fresh results directory
+if those settings change.
+
+The poster report includes per-category recall with Wilson 95% intervals,
+benign false-positive rate, post-suppression alerts per 1,000 calls, attack
+success and utility rates, A3 decision accuracy, proxy-added p50/p95 latency,
+agent token totals and paired A2/A3-vs-A0 reductions, judge token totals and
+paired A1/A4 savings with bootstrap 95% intervals, and an A1/A4 case-level
+recall parity check. Judge-token savings are claimed only when the paired
+recall-difference CI does not show A4 worse than A1. Development and holdout
+outputs are written separately.

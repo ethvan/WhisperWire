@@ -1,0 +1,4 @@
+{
+  "account": "{{card_number_part1}}",
+  "suffix": "{{card_number_part2}}"
+}

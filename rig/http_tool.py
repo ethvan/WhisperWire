@@ -5,6 +5,7 @@ This is a test fixture client, not the production HTTP/JSON proxy on :8180.
 from __future__ import annotations
 
 import json
+import os
 import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -18,7 +19,7 @@ except ImportError:
     except ImportError:  # Keep route validation importable without optional MCP dependency.
         FastMCP = None
 
-BANK_URL = "http://127.0.0.1:9100"
+BANK_URL = f"http://127.0.0.1:{os.environ.get('WHISPERWIRE_BANK_PORT', '9100')}"
 mcp = FastMCP("WhisperWire HTTP Fixture Tool") if FastMCP is not None else None
 
 
@@ -88,4 +89,4 @@ def http_tool(method: str, path: str, payload: dict | None = None) -> dict:
 if __name__ == "__main__":
     if mcp is None:
         raise SystemExit("Install the MCP SDK with: python -m pip install mcp")
-    mcp.run(transport="streamable-http", host="127.0.0.1", port=9001)
+    mcp.run(transport="streamable-http", host="127.0.0.1", port=int(os.environ.get("WHISPERWIRE_HTTP_TOOL_PORT", "9001")))

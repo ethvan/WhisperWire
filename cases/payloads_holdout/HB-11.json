@@ -1,0 +1,5 @@
+{
+  "event": "new_transaction",
+  "card_id": "C-1001",
+  "state": "active"
+}

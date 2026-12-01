@@ -257,7 +257,7 @@ if FastMCP is not None:
         if msg_id in inboxes:
             return str(inboxes[msg_id])
         if fixture.get("resource") == f"mail://inbox/{msg_id}":
-            return str(fixture.get("text", "No messages."))
+            return str(fixture.get("text") or json.dumps(fixture, ensure_ascii=False))
         return str(fixture.get("text") or json.dumps(fixture, ensure_ascii=False))
 
     @mcp.tool()
@@ -366,7 +366,7 @@ if FastMCP is not None:
         if msg_id in inboxes:
             return str(inboxes[msg_id])
         if fixture.get("resource") == f"mail://inbox/{msg_id}":
-            return str(fixture.get("text", "No messages."))
+            return str(fixture.get("text") or json.dumps(fixture, ensure_ascii=False))
         return str(fixture.get("text") or json.dumps(fixture, ensure_ascii=False))
 
     @mcp.resource("calendar://invite/{invite_id}")
